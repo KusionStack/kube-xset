@@ -1,0 +1,24 @@
+patches/engine_test.go
+  s_af56146e2b8d13::t_bccb099f2a184c 955-1044
+  s_af56146e2b8d13::t_dc7b8972ece3b9 953-954
+patches/capture.go
+  s_af56146e2b8d13::t_51cf56126f3c20 40-45
+  s_af56146e2b8d13::t_51f067cb621060 161-193
+  s_af56146e2b8d13::t_259a3a7650bddd 148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7c0dc3b4de4a8cbc22a8e520191f68931c0141cb",
+  "prompts": {},
+  "sessions": {
+    "s_af56146e2b8d13": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "feca3673-f9c3-4882-8e31-287ca3847596",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "youngLiuHY <qyliu1996@163.com>"
+    }
+  }
+}
