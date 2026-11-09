@@ -37,6 +37,12 @@ type CaptureOptions struct {
 	Replicas              int32
 	Schema                Schema
 	MaxActivePatches      int
+
+	// DefaultRollout seeds the rollout of a patch created by this update.
+	// Existing journal entries always keep their user-owned rollout. A nil
+	// value preserves the historical default: ByPartition with the partition
+	// set to the current replica count.
+	DefaultRollout *api.PatchRolloutStrategy
 }
 
 type CaptureResult struct {
@@ -133,19 +139,13 @@ func CaptureUpdate(oldTemplate, currentTemplate []byte, oldPlan, currentPlan *ap
 	if len(resultPlan.ActivePatches) >= limit {
 		return nil, fmt.Errorf("active patch limit %d reached", limit)
 	}
-	partition := options.Replicas
 	entry := api.PatchRevision{
 		ID:                    patchID,
 		SourceResourceVersion: options.SourceResourceVersion,
 		Patch:                 forward,
 		ReversePatch:          reverse,
 		FieldSet:              fieldSet,
-		Rollout: api.PatchRolloutStrategy{
-			TargetState:       api.PatchTargetStateApplied,
-			NewInstancePolicy: api.PatchNewInstancePolicyApply,
-			Type:              api.PatchRolloutStrategyTypeByPartition,
-			ByPartition:       &api.PatchByPartition{Partition: &partition},
-		},
+		Rollout:               defaultPatchRollout(options),
 	}
 	resultPlan.ActivePatches = append(resultPlan.ActivePatches, entry)
 	if err := ValidateRevisionPlan(resultPlan); err != nil {
@@ -156,6 +156,39 @@ func CaptureUpdate(oldTemplate, currentTemplate []byte, oldPlan, currentPlan *ap
 		Plan:     resultPlan,
 		PatchID:  patchID,
 	}, nil
+}
+
+// defaultPatchRollout returns the rollout of the patch captured by this update.
+// Callers may override the historical ByPartition default, for example to
+// require explicit per-instance by-label commands before any instance changes.
+func defaultPatchRollout(options CaptureOptions) api.PatchRolloutStrategy {
+	if options.DefaultRollout == nil {
+		partition := options.Replicas
+		return api.PatchRolloutStrategy{
+			TargetState:       api.PatchTargetStateApplied,
+			NewInstancePolicy: api.PatchNewInstancePolicyApply,
+			Type:              api.PatchRolloutStrategyTypeByPartition,
+			ByPartition:       &api.PatchByPartition{Partition: &partition},
+		}
+	}
+	return cloneRollout(DefaultRollout(*options.DefaultRollout))
+}
+
+func cloneRollout(rollout api.PatchRolloutStrategy) api.PatchRolloutStrategy {
+	result := rollout
+	if rollout.ByPartition != nil {
+		partition := *rollout.ByPartition
+		if rollout.ByPartition.Partition != nil {
+			value := *rollout.ByPartition.Partition
+			partition.Partition = &value
+		}
+		result.ByPartition = &partition
+	}
+	if rollout.ByLabel != nil {
+		label := *rollout.ByLabel
+		result.ByLabel = &label
+	}
+	return result
 }
 
 func normalizePlan(plan *api.RevisionPlan) *api.RevisionPlan {

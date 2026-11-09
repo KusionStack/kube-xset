@@ -952,6 +952,98 @@ func TestCaptureUpdateScaleOutWithTemplateChangeStillHonorsExistingPolicies(t *t
 	}
 }
 
+func TestCaptureUpdateDefaultRollout(t *testing.T) {
+	r0 := []byte(`{"spec":{"a":"a0","b":"b0"}}`)
+	r1 := []byte(`{"spec":{"a":"a1","b":"b0"}}`)
+	r2 := []byte(`{"spec":{"a":"a1","b":"b1"}}`)
+	plan := func() *api.RevisionPlan { return &api.RevisionPlan{Mode: api.RevisionModeConcurrentPatches} }
+
+	t.Run("new patch adopts the caller default", func(t *testing.T) {
+		result, err := CaptureUpdate(r0, r1, plan(), plan(), CaptureOptions{
+			SourceResourceVersion: "10",
+			Replicas:              3,
+			DefaultRollout: &api.PatchRolloutStrategy{
+				Type:    api.PatchRolloutStrategyTypeByLabel,
+				ByLabel: &api.PatchByLabel{},
+			},
+		})
+		if err != nil {
+			t.Fatalf("CaptureUpdate() error = %v", err)
+		}
+		patch := result.Plan.ActivePatches[0]
+		if patch.Rollout.Type != api.PatchRolloutStrategyTypeByLabel {
+			t.Fatalf("rollout.type = %q, want %q", patch.Rollout.Type, api.PatchRolloutStrategyTypeByLabel)
+		}
+		if patch.Rollout.ByLabel == nil || patch.Rollout.ByPartition != nil {
+			t.Fatalf("rollout = %+v, want byLabel only", patch.Rollout)
+		}
+		if patch.Rollout.TargetState != api.PatchTargetStateApplied || patch.Rollout.NewInstancePolicy != api.PatchNewInstancePolicyApply {
+			t.Fatalf("targetState/newInstancePolicy = %q/%q, want Applied/Apply", patch.Rollout.TargetState, patch.Rollout.NewInstancePolicy)
+		}
+	})
+
+	t.Run("existing patches keep their user-owned rollout", func(t *testing.T) {
+		first, err := CaptureUpdate(r0, r1, plan(), plan(), CaptureOptions{SourceResourceVersion: "10", Replicas: 3})
+		if err != nil {
+			t.Fatalf("first CaptureUpdate() error = %v", err)
+		}
+		if first.Plan.ActivePatches[0].Rollout.Type != api.PatchRolloutStrategyTypeByPartition {
+			t.Fatalf("first rollout.type = %q, want ByPartition", first.Plan.ActivePatches[0].Rollout.Type)
+		}
+		second, err := CaptureUpdate(r1, r2, first.Plan, first.Plan, CaptureOptions{
+			SourceResourceVersion: "11",
+			OldReplicas:           3,
+			Replicas:              3,
+			DefaultRollout: &api.PatchRolloutStrategy{
+				Type:    api.PatchRolloutStrategyTypeByLabel,
+				ByLabel: &api.PatchByLabel{},
+			},
+		})
+		if err != nil {
+			t.Fatalf("second CaptureUpdate() error = %v", err)
+		}
+		if len(second.Plan.ActivePatches) != 2 {
+			t.Fatalf("active patches = %d, want 2", len(second.Plan.ActivePatches))
+		}
+		if got := second.Plan.ActivePatches[0].Rollout.Type; got != api.PatchRolloutStrategyTypeByPartition {
+			t.Fatalf("existing rollout.type = %q, want ByPartition", got)
+		}
+		if got := second.Plan.ActivePatches[1].Rollout.Type; got != api.PatchRolloutStrategyTypeByLabel {
+			t.Fatalf("new rollout.type = %q, want ByLabel", got)
+		}
+	})
+
+	t.Run("invalid default rollout is rejected", func(t *testing.T) {
+		_, err := CaptureUpdate(r0, r1, plan(), plan(), CaptureOptions{
+			SourceResourceVersion: "10",
+			Replicas:              3,
+			DefaultRollout:        &api.PatchRolloutStrategy{},
+		})
+		if err == nil || !strings.Contains(err.Error(), "unsupported rollout type") {
+			t.Fatalf("CaptureUpdate() error = %v, want unsupported rollout type", err)
+		}
+	})
+
+	t.Run("captured rollout does not alias the caller value", func(t *testing.T) {
+		partition := int32(2)
+		result, err := CaptureUpdate(r0, r1, plan(), plan(), CaptureOptions{
+			SourceResourceVersion: "10",
+			Replicas:              4,
+			DefaultRollout: &api.PatchRolloutStrategy{
+				Type:        api.PatchRolloutStrategyTypeByPartition,
+				ByPartition: &api.PatchByPartition{Partition: &partition},
+			},
+		})
+		if err != nil {
+			t.Fatalf("CaptureUpdate() error = %v", err)
+		}
+		partition = 0
+		if got := *result.Plan.ActivePatches[0].Rollout.ByPartition.Partition; got != 2 {
+			t.Fatalf("partition = %d, want 2; default rollout must be deep copied", got)
+		}
+	})
+}
+
 func jsonBytes(t *testing.T, value interface{}) []byte {
 	t.Helper()
 	data, err := json.Marshal(value)
