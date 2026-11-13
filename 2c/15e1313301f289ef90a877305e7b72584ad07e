@@ -1,0 +1,63 @@
+patches/revisions.go
+  s_af56146e2b8d13::t_79c27fc4dddd74 149-169
+patches/capture.go
+  s_af56146e2b8d13::t_10e1578be0b0cf 313-328,330-331,349-354,361
+  s_af56146e2b8d13::t_c61f7111d6582d 230,239,245,250-254,258,274,276
+  s_af56146e2b8d13::t_bd9d49fb8d1ba3 53-56
+  s_af56146e2b8d13::t_5e3be6086b0c0e 83,98-99
+xset_controller.go
+  s_af56146e2b8d13::t_dd8fce367bcd59 279-281
+api/multipatch_retired.go
+  s_af56146e2b8d13::t_b1f8d156f0ae9b 1-26
+patches/retired_test.go
+  s_af56146e2b8d13::t_ac3c5f3df24015 1-164
+patches/planner.go
+  s_af56146e2b8d13::t_5b12f5f338d763 47-50
+  s_af56146e2b8d13::t_5bd5373eced93b 81-84,90-97,101
+  s_af56146e2b8d13::t_ed7857e2efc7a2 270-274
+api/multipatch_types.go
+  s_af56146e2b8d13::t_11b5434f886547 90-94
+synccontrols/multipatch_retired.go
+  s_af56146e2b8d13::t_297a74a94cf0f0 1-174
+synccontrols/multipatch_retired_test.go
+  s_af56146e2b8d13::t_45d4bf3bf0a75e 1-83,85-134
+  s_af56146e2b8d13::t_53aa7c4555c728 84
+synccontrols/multipatch.go
+  s_af56146e2b8d13::t_9db2cf3936efd0 279,288,292-309
+  s_af56146e2b8d13::t_74f81a1549b715 243
+  s_af56146e2b8d13::t_b1fdd873958271 60-63
+  s_af56146e2b8d13::t_c06ba6c325720f 93-104,112
+  s_af56146e2b8d13::t_f9630a9f77e24d 167,179
+  s_af56146e2b8d13::t_6a5cbeca8b50b8 310-311
+patches/retired.go
+  s_af56146e2b8d13::t_cfef469cc9070e 1-61,93-166
+  s_af56146e2b8d13::t_09f2ef1f53661d 62-92
+patches/e2e_test.go
+  s_af56146e2b8d13::t_faded13e1220fd 23,111-220
+patches/engine_test.go
+  s_af56146e2b8d13::t_00d408fca93a43 642,661-662,664-665,667-668,711-712,714-718,758-771,773-774
+patches/planner_test.go
+  s_af56146e2b8d13::t_c7e143fc979226 360-403
+patches/revisions_test.go
+  s_af56146e2b8d13::t_2832c312d77d1b 170-200
+synccontrols/multipatch_test.go
+  s_af56146e2b8d13::t_bf564a777291c2 73,100,123,152,160
+synccontrols/patch_state_test.go
+  s_af56146e2b8d13::t_b83e7af0e72723 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2c15e1313301f289ef90a877305e7b72584ad07e",
+  "prompts": {},
+  "sessions": {
+    "s_af56146e2b8d13": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "feca3673-f9c3-4882-8e31-287ca3847596",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "youngLiuHY <qyliu1996@163.com>"
+    }
+  }
+}
