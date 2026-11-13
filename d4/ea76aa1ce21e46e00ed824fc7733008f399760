@@ -1,0 +1,22 @@
+synccontrols/multipatch_retired_test.go
+  s_af56146e2b8d13::t_91bacad9f8a97e 138-258
+  s_af56146e2b8d13::t_9086ef549b63c0 21-22,29
+synccontrols/multipatch_retired.go
+  s_af56146e2b8d13::t_35dc78d20972c4 65,74-97,109-117,123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d4ea76aa1ce21e46e00ed824fc7733008f399760",
+  "prompts": {},
+  "sessions": {
+    "s_af56146e2b8d13": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "feca3673-f9c3-4882-8e31-287ca3847596",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "youngLiuHY <qyliu1996@163.com>"
+    }
+  }
+}
