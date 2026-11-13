@@ -23,7 +23,7 @@ func TestPatchStateSnapshot(t *testing.T) {
 		multiPatchTestPatch(t, "p1", `.spec.a`, `"1"`, `"0"`, 2),
 		multiPatchTestPatch(t, "p2", `.spec.b`, `"2"`, `"0"`, 1),
 	}}
-	state, err := buildMultiPatchExecutionState(plan, nil, r0, r2, []*appsv1.ControllerRevision{r0, r1, r2}, []multiPatchIdentity{{ID: 0, RevisionName: "r0"}, {ID: 1, RevisionName: "r0"}, {ID: 2, RevisionName: "r1"}}, multiPatchTestRevisionBuilder, "patch/", "legacy")
+	state, err := buildMultiPatchExecutionState(plan, nil, r0, r2, []*appsv1.ControllerRevision{r0, r1, r2}, []multiPatchIdentity{{ID: 0, RevisionName: "r0"}, {ID: 1, RevisionName: "r0"}, {ID: 2, RevisionName: "r1"}}, nil, multiPatchTestRevisionBuilder, "patch/", "legacy")
 	if err != nil {
 		t.Fatal(err)
 	}

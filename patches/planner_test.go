@@ -357,3 +357,47 @@ func assertDesiredVectors(t *testing.T, planned []InstancePlan, want map[int][]s
 		}
 	}
 }
+
+func TestPlanInstancesIgnoresRetiredPatchesAndCommands(t *testing.T) {
+	p2Partition := int32(0)
+	plan := &api.RevisionPlan{Mode: api.RevisionModeConcurrentPatches, ActivePatches: []api.PatchRevision{
+		{ID: "p2", Rollout: partitionRollout(&p2Partition)},
+	}}
+	// The instance still records a deleted patch and a stale command label for
+	// it. Convergence rewrites both, so planning must neither fail nor reapply.
+	instances := []InstanceState{{
+		ID:              0,
+		AppliedPatchIDs: []string{"p1"},
+		Labels:          map[string]string{"patch/p1": CommandApply},
+	}}
+
+	planned, err := PlanInstances(plan, instances, PlanOptions{
+		CommandLabelPrefix: "patch/",
+		BaseRevision:       "base",
+		RetiredPatchIDs:    []string{"p1"},
+	})
+	if err != nil {
+		t.Fatalf("PlanInstances() error = %v, want retired patch tolerated", err)
+	}
+	if len(planned) != 1 {
+		t.Fatalf("planned = %#v, want one instance", planned)
+	}
+	if len(planned[0].CurrentPatchIDs) != 0 {
+		t.Fatalf("current patch IDs = %#v, want retired entry ignored", planned[0].CurrentPatchIDs)
+	}
+	if len(planned[0].CommandSnapshot) != 0 {
+		t.Fatalf("command snapshot = %#v, want retired command ignored", planned[0].CommandSnapshot)
+	}
+	if !reflect.DeepEqual(planned[0].DesiredPatchIDs, []string{"p2"}) {
+		t.Fatalf("desired patch IDs = %#v, want [p2]", planned[0].DesiredPatchIDs)
+	}
+}
+
+func TestPlanInstancesStillRejectsUnknownPatchWithoutRetiredAnnotation(t *testing.T) {
+	plan := &api.RevisionPlan{Mode: api.RevisionModeConcurrentPatches}
+	instances := []InstanceState{{ID: 0, AppliedPatchIDs: []string{"p1"}}}
+
+	if _, err := PlanInstances(plan, instances, PlanOptions{}); err == nil || !strings.Contains(err.Error(), "unknown patch") {
+		t.Fatalf("PlanInstances() error = %v, want unknown patch rejection", err)
+	}
+}

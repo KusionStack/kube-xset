@@ -44,6 +44,10 @@ type PlanOptions struct {
 	CommandLabelPrefix string
 	LegacyCommandLabel string
 	BaseRevision       string
+	// RetiredPatchIDs lists cancelled journal entries. Their command labels are
+	// stale leftovers removed by the sync control, so planning must ignore them
+	// instead of reporting an unknown patch.
+	RetiredPatchIDs []string
 }
 
 type InstancePlan struct {
@@ -74,17 +78,27 @@ func PlanInstances(plan *api.RevisionPlan, instances []InstanceState, options Pl
 	for i := range plan.ActivePatches {
 		patchByID[plan.ActivePatches[i].ID] = &plan.ActivePatches[i]
 	}
+	retiredSet := make(map[string]struct{}, len(options.RetiredPatchIDs))
+	for _, id := range options.RetiredPatchIDs {
+		retiredSet[id] = struct{}{}
+	}
 	partitionMembership := buildPartitionMembership(plan, instances)
 
 	result := make([]InstancePlan, 0, len(instances))
 	for i := range instances {
 		instance := instances[i]
-		current := canonicalIDs(instance.AppliedPatchIDs)
-		desiredSet := make(map[string]struct{}, len(current))
-		for _, id := range current {
+		current := make([]string, 0, len(instance.AppliedPatchIDs))
+		desiredSet := make(map[string]struct{}, len(instance.AppliedPatchIDs))
+		for _, id := range canonicalIDs(instance.AppliedPatchIDs) {
+			if _, retired := retiredSet[id]; retired {
+				// Convergence has already rewritten the persisted vector; a
+				// straggler must not fail planning while the label is patched.
+				continue
+			}
 			if _, exists := patchByID[id]; !exists {
 				return nil, fmt.Errorf("instance %d contains unknown patch %q", instance.ID, id)
 			}
+			current = append(current, id)
 			desiredSet[id] = struct{}{}
 		}
 
@@ -253,6 +267,11 @@ func applyLabelCommands(instance InstanceState, patchByID map[string]*api.PatchR
 		patchID := strings.TrimPrefix(key, options.CommandLabelPrefix)
 		patch, exists := patchByID[patchID]
 		if !exists {
+			if containsString(options.RetiredPatchIDs, patchID) {
+				// A cancelled patch keeps no command. The sync control strips
+				// the label; planning simply refuses to act on it.
+				continue
+			}
 			return nil, fmt.Errorf("instance %d command %q references unknown patch %q", instance.ID, key, patchID)
 		}
 		rollout := DefaultRollout(patch.Rollout)

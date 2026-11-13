@@ -167,3 +167,34 @@ func testRevisionBuilder(base *appsv1.ControllerRevision, patchSet []api.PatchRe
 	result.Data.Raw = raw
 	return result, nil
 }
+
+func TestRevisionForPayloadResolvesHistoryByContent(t *testing.T) {
+	base := testRevision("r0", 1, `{"spec":{"a":"0","b":"0"}}`)
+	p1 := testPatch(t, "p1", `.spec.a`, `"1"`, `"0"`)
+	p2 := testPatch(t, "p2", `.spec.b`, `"2"`, `"0"`)
+	plan := &api.RevisionPlan{Mode: api.RevisionModeConcurrentPatches, ActivePatches: []api.PatchRevision{p1, p2}}
+	history := []*appsv1.ControllerRevision{
+		base,
+		testRevision("r1", 2, `{"spec":{"a":"1","b":"0"}}`),
+		testRevision("r2", 3, `{"spec":{"a":"1","b":"2"}}`),
+	}
+	catalog, err := BuildRevisionCatalog(base, history, plan, testRevisionBuilder)
+	if err != nil {
+		t.Fatalf("BuildRevisionCatalog() error = %v", err)
+	}
+
+	found, ok := catalog.RevisionForPayload(history[1].Data.Raw)
+	if !ok || found.Name != "r1" {
+		t.Fatalf("RevisionForPayload(p1 payload) = %v, %v, want r1", found, ok)
+	}
+	if _, ok := catalog.RevisionForPayload([]byte(`{"spec":{"a":"9"}}`)); ok {
+		t.Fatal("RevisionForPayload() found a revision for an unrepresentable payload")
+	}
+	if _, ok := catalog.RevisionForPayload(nil); ok {
+		t.Fatal("RevisionForPayload(nil) = found, want miss")
+	}
+	var nilCatalog *RevisionCatalog
+	if _, ok := nilCatalog.RevisionForPayload(history[1].Data.Raw); ok {
+		t.Fatal("nil catalog RevisionForPayload() = found, want miss")
+	}
+}

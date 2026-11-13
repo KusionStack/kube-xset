@@ -50,6 +50,10 @@ type CaptureResult struct {
 	Plan     *api.RevisionPlan
 	PatchID  string
 	Canceled bool
+	// Retired lists journal entries deleted by this update. The plan no longer
+	// contains them, so adapters must persist these payloads (the retired patch
+	// annotation) for the sync control to converge instance vectors.
+	Retired []api.PatchRevision
 }
 
 // CaptureUpdate classifies one workload update. System-owned journal fields
@@ -76,7 +80,7 @@ func CaptureUpdate(oldTemplate, currentTemplate []byte, oldPlan, currentPlan *ap
 	if patchID == "" {
 		patchID = PatchIDForSource(options.SourceResourceVersion)
 	}
-	journal, err := mergeOwnedJournal(oldPlan, currentPlan, options.SourceResourceVersion, patchID)
+	journal, retired, err := mergeOwnedJournal(oldPlan, currentPlan, options.SourceResourceVersion, patchID)
 	if err != nil {
 		return nil, err
 	}
@@ -91,8 +95,8 @@ func CaptureUpdate(oldTemplate, currentTemplate []byte, oldPlan, currentPlan *ap
 	if err != nil {
 		return nil, err
 	}
-	if len(changedTargets) != 0 {
-		return captureExplicitTargetTransitions(oldTemplate, currentTemplate, resultPlan, changedTargets)
+	if len(changedTargets) != 0 || len(retired) != 0 {
+		return captureJournalTransitions(oldTemplate, currentTemplate, resultPlan, changedTargets, retired)
 	}
 
 	forward, reverse, fieldSet, err := BuildPatchPair(oldTemplate, currentTemplate, options.Schema)
@@ -223,7 +227,7 @@ func validateModeTransition(oldPlan, currentPlan *api.RevisionPlan) error {
 	return nil
 }
 
-func mergeOwnedJournal(oldPlan, currentPlan *api.RevisionPlan, source, patchID string) ([]api.PatchRevision, error) {
+func mergeOwnedJournal(oldPlan, currentPlan *api.RevisionPlan, source, patchID string) ([]api.PatchRevision, []api.PatchRevision, error) {
 	oldByID := make(map[string]api.PatchRevision, len(oldPlan.ActivePatches))
 	for i := range oldPlan.ActivePatches {
 		oldByID[oldPlan.ActivePatches[i].ID] = oldPlan.ActivePatches[i]
@@ -232,27 +236,26 @@ func mergeOwnedJournal(oldPlan, currentPlan *api.RevisionPlan, source, patchID s
 	for i := range currentPlan.ActivePatches {
 		patch := currentPlan.ActivePatches[i]
 		if _, exists := currentByID[patch.ID]; exists {
-			return nil, fmt.Errorf("duplicate patch id %q", patch.ID)
+			return nil, nil, fmt.Errorf("duplicate patch id %q", patch.ID)
 		}
 		currentByID[patch.ID] = patch
 	}
 
 	journal := make([]api.PatchRevision, 0, len(oldPlan.ActivePatches))
+	retired := make([]api.PatchRevision, 0)
 	for i := range oldPlan.ActivePatches {
 		oldPatch := oldPlan.ActivePatches[i]
 		currentPatch, exists := currentByID[oldPatch.ID]
 		if !exists {
-			// Removing a journal entry is a user-facing request to withdraw the
-			// patch, not permission to erase controller-owned history. Reinsert
-			// it as Absent until every instance and command has converged.
-			if DefaultRollout(oldPatch.Rollout).TargetState == api.PatchTargetStateApplied {
-				markWithdrawing(&oldPatch)
-			}
-			journal = append(journal, oldPatch)
+			// Deleting an entry cancels the patch instead of withdrawing it:
+			// the journal forgets the patch and the adapter records it as
+			// retired so the sync control can rewrite instance vectors from
+			// `current - id` without rolling anything back.
+			retired = append(retired, oldPatch)
 			continue
 		}
 		if !sameSystemFields(oldPatch, currentPatch) {
-			return nil, fmt.Errorf("system-owned fields of patch %q cannot be modified", oldPatch.ID)
+			return nil, nil, fmt.Errorf("system-owned fields of patch %q cannot be modified", oldPatch.ID)
 		}
 		oldPatch.Rollout = currentPatch.Rollout
 		journal = append(journal, oldPatch)
@@ -268,9 +271,9 @@ func mergeOwnedJournal(oldPlan, currentPlan *api.RevisionPlan, source, patchID s
 		if currentPatch.SourceResourceVersion == source && currentPatch.ID == patchID {
 			continue
 		}
-		return nil, fmt.Errorf("system-owned patch %q cannot be added by the caller", currentPatch.ID)
+		return nil, nil, fmt.Errorf("system-owned patch %q cannot be added by the caller", currentPatch.ID)
 	}
-	return journal, nil
+	return journal, retired, nil
 }
 
 func sameSystemFields(left, right api.PatchRevision) bool {
@@ -307,10 +310,25 @@ func findTargetStateTransitions(oldPlan, currentPlan *api.RevisionPlan) ([]*api.
 	return changed, nil
 }
 
-func captureExplicitTargetTransitions(oldTemplate, currentTemplate []byte, plan *api.RevisionPlan, changed []*api.PatchRevision) (*CaptureResult, error) {
+// captureJournalTransitions handles updates that remove head fields outside of
+// a normal template diff: explicit `Applied -> Absent` withdrawals and deleted
+// journal entries (retirement). Both rewind Head, and retirement additionally
+// drops the entry from the plan instead of keeping it as a withdrawal.
+func captureJournalTransitions(oldTemplate, currentTemplate []byte, plan *api.RevisionPlan, changed []*api.PatchRevision, retired []api.PatchRevision) (*CaptureResult, error) {
+	reverted := make([]*api.PatchRevision, 0, len(changed)+len(retired))
+	reverted = append(reverted, changed...)
+	for i := range retired {
+		// An already-withdrawn entry no longer contributes to Head, so there is
+		// nothing to rewind and the template must stay untouched.
+		if DefaultRollout(retired[i].Rollout).TargetState == api.PatchTargetStateApplied {
+			reverted = append(reverted, &retired[i])
+		}
+	}
+	sort.Slice(reverted, func(i, j int) bool { return reverted[i].ID < reverted[j].ID })
+
 	expected := append([]byte(nil), oldTemplate...)
-	ids := make([]string, 0, len(changed))
-	for _, patch := range changed {
+	ids := make([]string, 0, len(reverted))
+	for _, patch := range reverted {
 		var err error
 		expected, err = Apply(expected, patch.ReversePatch)
 		if err != nil {
@@ -328,14 +346,19 @@ func captureExplicitTargetTransitions(oldTemplate, currentTemplate []byte, plan 
 		return nil, err
 	}
 	patchID := ""
-	if len(changed) == 1 {
-		patchID = changed[0].ID
+	if len(changed)+len(retired) == 1 {
+		if len(changed) == 1 {
+			patchID = changed[0].ID
+		} else {
+			patchID = retired[0].ID
+		}
 	}
 	return &CaptureResult{
 		Template: expected,
 		Plan:     plan,
 		PatchID:  patchID,
 		Canceled: true,
+		Retired:  append([]api.PatchRevision(nil), retired...),
 	}, nil
 }
 

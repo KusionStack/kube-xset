@@ -57,6 +57,10 @@ type MultiPatchSyncContext struct {
 	InstancePlans    map[int]xsetpatches.InstancePlan
 	CurrentPatchIDs  map[int][]string
 	DesiredRevisions map[int]*appsv1.ControllerRevision
+	// RetiredPatches lists cancelled journal entries whose instances have not
+	// necessarily been rebuilt yet. They stay out of the plan but remain
+	// auditable and keep retired command labels harmless.
+	RetiredPatches []api.PatchRevision
 	// LogicalIDs groups physical replacement peers without hiding their own revisions.
 	LogicalIDs map[int]int
 	Generation int64
@@ -86,6 +90,18 @@ func (r *RealSyncControl) prepareMultiPatch(ctx context.Context, xsetObject api.
 		return err
 	}
 
+	retired, err := retiredPatchesOf(xsetObject, operation.GetMultiPatchStatus(xsetObject))
+	if err != nil {
+		return err
+	}
+	identities, err = r.convergeRetiredPatchReferences(
+		ctx, xsetObject, syncContext, plan, identities, retired,
+		operation.BuildMultiPatchRevision, operation.MultiPatchCommandLabelPrefix(),
+	)
+	if err != nil {
+		return err
+	}
+
 	state, err := buildMultiPatchExecutionState(
 		plan,
 		operation.GetMultiPatchStatus(xsetObject),
@@ -93,6 +109,7 @@ func (r *RealSyncControl) prepareMultiPatch(ctx context.Context, xsetObject api.
 		syncContext.UpdatedRevision,
 		syncContext.Revisions,
 		identities,
+		retired,
 		operation.BuildMultiPatchRevision,
 		operation.MultiPatchCommandLabelPrefix(),
 		r.xsetLabelAnnoMgr.Value(api.XSetUpdateIndicationLabelKey),
@@ -147,6 +164,7 @@ func buildMultiPatchExecutionState(
 	_, updatedRevision *appsv1.ControllerRevision,
 	history []*appsv1.ControllerRevision,
 	identities []multiPatchIdentity,
+	retired []api.PatchRevision,
 	builder xsetpatches.RevisionBuilder,
 	commandLabelPrefix, legacyCommandLabel string,
 ) (*MultiPatchSyncContext, error) {
@@ -158,12 +176,7 @@ func buildMultiPatchExecutionState(
 	}
 
 	resultStatus := copyMultiPatchStatus(status)
-	base, err := reconstructMultiPatchBase(updatedRevision, plan, builder)
-	if err != nil {
-		return nil, err
-	}
-
-	catalog, err := xsetpatches.BuildRevisionCatalog(base, history, plan, builder)
+	base, catalog, err := buildMultiPatchCatalog(plan, updatedRevision, history, builder)
 	if err != nil {
 		return nil, err
 	}
@@ -227,6 +240,7 @@ func buildMultiPatchExecutionState(
 		CommandLabelPrefix: commandLabelPrefix,
 		LegacyCommandLabel: legacyCommandLabel,
 		BaseRevision:       base.Name,
+		RetiredPatchIDs:    xsetpatches.RetiredPatchIDs(retired),
 	})
 	if err != nil {
 		return nil, err
@@ -262,6 +276,7 @@ func buildMultiPatchExecutionState(
 	}
 	resultStatus.HeadRevision = head.Name
 
+	resultStatus.RetiredPatches = append([]api.PatchRevision(nil), retired...)
 	return &MultiPatchSyncContext{
 		Plan:             plan,
 		Status:           resultStatus,
@@ -270,7 +285,28 @@ func buildMultiPatchExecutionState(
 		CurrentPatchIDs:  currentByID,
 		DesiredRevisions: desiredRevisions,
 		LogicalIDs:       logicalIDs,
+		RetiredPatches:   append([]api.PatchRevision(nil), retired...),
 	}, nil
+}
+
+// buildMultiPatchCatalog reconstructs Base from Head and enumerates every
+// active-patch subset. Callers that need to resolve a revision without an
+// execution model (retired patch convergence) reuse the same catalog.
+func buildMultiPatchCatalog(
+	plan *api.RevisionPlan,
+	head *appsv1.ControllerRevision,
+	history []*appsv1.ControllerRevision,
+	builder xsetpatches.RevisionBuilder,
+) (*appsv1.ControllerRevision, *xsetpatches.RevisionCatalog, error) {
+	base, err := reconstructMultiPatchBase(head, plan, builder)
+	if err != nil {
+		return nil, nil, err
+	}
+	catalog, err := xsetpatches.BuildRevisionCatalog(base, history, plan, builder)
+	if err != nil {
+		return nil, nil, err
+	}
+	return base, catalog, nil
 }
 
 // reconstructMultiPatchBase derives Base from the authoritative Head template

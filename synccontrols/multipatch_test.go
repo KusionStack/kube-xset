@@ -70,7 +70,7 @@ func TestBuildMultiPatchExecutionStateResolvesHistoricalAndDesiredVectors(t *tes
 		{ID: 2, RevisionName: "r1"},
 	}
 
-	state, err := buildMultiPatchExecutionState(plan, nil, r0, r2, []*appsv1.ControllerRevision{r0, r1, r2}, identities, multiPatchTestRevisionBuilder, "patch/", "legacy")
+	state, err := buildMultiPatchExecutionState(plan, nil, r0, r2, []*appsv1.ControllerRevision{r0, r1, r2}, identities, nil, multiPatchTestRevisionBuilder, "patch/", "legacy")
 	if err != nil {
 		t.Fatalf("buildMultiPatchExecutionState() error = %v", err)
 	}
@@ -97,7 +97,7 @@ func TestBuildMultiPatchExecutionStateResolvesHistoricalAndDesiredVectors(t *tes
 func TestBuildMultiPatchExecutionStateRejectsUnknownCurrentRevision(t *testing.T) {
 	r0 := multiPatchTestRevision("r0", 1, `{"spec":{"a":"0"}}`)
 	plan := &api.RevisionPlan{Mode: api.RevisionModeConcurrentPatches}
-	_, err := buildMultiPatchExecutionState(plan, nil, r0, r0, []*appsv1.ControllerRevision{r0}, []multiPatchIdentity{{ID: 0, RevisionName: "lost"}}, multiPatchTestRevisionBuilder, "", "")
+	_, err := buildMultiPatchExecutionState(plan, nil, r0, r0, []*appsv1.ControllerRevision{r0}, []multiPatchIdentity{{ID: 0, RevisionName: "lost"}}, nil, multiPatchTestRevisionBuilder, "", "")
 	if err == nil || !strings.Contains(err.Error(), "unknown revision") {
 		t.Fatalf("buildMultiPatchExecutionState() error = %v, want unknown revision", err)
 	}
@@ -120,6 +120,7 @@ func TestBuildMultiPatchExecutionStateReconstructsBaseFromHead(t *testing.T) {
 		r2,
 		[]*appsv1.ControllerRevision{r1, r2},
 		[]multiPatchIdentity{{ID: 0, RevisionName: "r1"}, {ID: 1, RevisionName: "r2"}},
+		nil,
 		multiPatchTestRevisionBuilder,
 		"patch/",
 		"legacy",
@@ -148,7 +149,7 @@ func TestBuildMultiPatchExecutionStateSurvivesControllerRestart(t *testing.T) {
 	}}
 	identities := []multiPatchIdentity{{ID: 0, RevisionName: "r0"}, {ID: 1, RevisionName: "r2"}}
 
-	first, err := buildMultiPatchExecutionState(plan, nil, r0, r2, []*appsv1.ControllerRevision{r0, r2}, identities, multiPatchTestRevisionBuilder, "patch/", "legacy")
+	first, err := buildMultiPatchExecutionState(plan, nil, r0, r2, []*appsv1.ControllerRevision{r0, r2}, identities, nil, multiPatchTestRevisionBuilder, "patch/", "legacy")
 	if err != nil {
 		t.Fatalf("first buildMultiPatchExecutionState() error = %v", err)
 	}
@@ -156,7 +157,7 @@ func TestBuildMultiPatchExecutionStateSurvivesControllerRestart(t *testing.T) {
 
 	// A fresh process owns no in-memory catalog. It must derive the same
 	// vectors solely from the persisted plan, status, revisions and targets.
-	restarted, err := buildMultiPatchExecutionState(plan, persistedStatus, r0, r2, []*appsv1.ControllerRevision{r0, r2}, identities, multiPatchTestRevisionBuilder, "patch/", "legacy")
+	restarted, err := buildMultiPatchExecutionState(plan, persistedStatus, r0, r2, []*appsv1.ControllerRevision{r0, r2}, identities, nil, multiPatchTestRevisionBuilder, "patch/", "legacy")
 	if err != nil {
 		t.Fatalf("restart buildMultiPatchExecutionState() error = %v", err)
 	}

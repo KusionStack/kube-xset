@@ -146,6 +146,27 @@ func (c *RevisionCatalog) RevisionFor(patchIDs []string) (*appsv1.ControllerRevi
 	return revision, ok
 }
 
+// RevisionForPayload resolves a template payload back to the catalog revision
+// that carries it. Retired patches are converged by payload: an instance that
+// still embeds a cancelled patch has its payload unwound and then mapped here,
+// which avoids reconstructing the pre-deletion patch space.
+func (c *RevisionCatalog) RevisionForPayload(raw []byte) (*appsv1.ControllerRevision, bool) {
+	if c == nil || len(raw) == 0 {
+		return nil, false
+	}
+	var best *appsv1.ControllerRevision
+	for _, revision := range c.byVector {
+		if revision == nil || !jsonEqual(revision.Data.Raw, raw) {
+			continue
+		}
+		if best == nil || revision.Revision > best.Revision ||
+			(revision.Revision == best.Revision && revision.Name > best.Name) {
+			best = revision
+		}
+	}
+	return best, best != nil
+}
+
 func (c *RevisionCatalog) RevisionByName(name string) (*appsv1.ControllerRevision, bool) {
 	if c == nil {
 		return nil, false

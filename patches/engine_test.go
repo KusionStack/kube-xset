@@ -639,7 +639,7 @@ func TestCaptureUpdateRejectsSystemOwnedJournalMutation(t *testing.T) {
 	}
 }
 
-func TestCaptureUpdateRemovedEntryWithdrawsPatchAndReversesTemplate(t *testing.T) {
+func TestCaptureUpdateRemovedEntryRetiresPatchAndReversesTemplate(t *testing.T) {
 	r0 := []byte(`{"spec":{"runtime":{"artifact":"v1","templateId":"t1"}}}`)
 	r1 := []byte(`{"spec":{"runtime":{"artifact":"v2","templateId":"t1"}}}`)
 	plan := &api.RevisionPlan{Mode: api.RevisionModeConcurrentPatches}
@@ -658,15 +658,14 @@ func TestCaptureUpdateRemovedEntryWithdrawsPatchAndReversesTemplate(t *testing.T
 	if !result.Canceled || result.PatchID != captured.Plan.ActivePatches[0].ID {
 		t.Fatalf("delete result canceled=%v patchID=%q, want true and %q", result.Canceled, result.PatchID, captured.Plan.ActivePatches[0].ID)
 	}
-	if len(result.Plan.ActivePatches) != 1 {
-		t.Fatalf("active patches = %#v, want deleted entry retained while withdrawing", result.Plan.ActivePatches)
+	if len(result.Plan.ActivePatches) != 0 {
+		t.Fatalf("active patches = %#v, want deleted entry removed from the journal", result.Plan.ActivePatches)
 	}
-	patch := result.Plan.ActivePatches[0]
-	if patch.Rollout.TargetState != api.PatchTargetStateAbsent {
-		t.Fatalf("targetState = %q, want Absent", patch.Rollout.TargetState)
+	if len(result.Retired) != 1 || result.Retired[0].ID != captured.Plan.ActivePatches[0].ID {
+		t.Fatalf("retired patches = %#v, want the deleted entry", result.Retired)
 	}
-	if patch.Rollout.ByPartition == nil || patch.Rollout.ByPartition.Partition == nil || *patch.Rollout.ByPartition.Partition != 0 {
-		t.Fatalf("withdrawal partition = %#v, want 0", patch.Rollout.ByPartition)
+	if got := DefaultRollout(result.Retired[0].Rollout).TargetState; got != api.PatchTargetStateApplied {
+		t.Fatalf("retired targetState = %q, want the original Applied state", got)
 	}
 }
 
@@ -709,13 +708,14 @@ func TestCaptureUpdateRemovedEntriesWithdrawAtomically(t *testing.T) {
 		t.Fatalf("batch delete CaptureUpdate() error = %v", err)
 	}
 	assertJSONEqual(t, result.Template, r0)
-	if len(result.Plan.ActivePatches) != 2 {
-		t.Fatalf("active patches = %#v, want both withdrawing entries", result.Plan.ActivePatches)
+	if len(result.Plan.ActivePatches) != 0 {
+		t.Fatalf("active patches = %#v, want both deleted entries removed", result.Plan.ActivePatches)
 	}
-	for i := range result.Plan.ActivePatches {
-		if result.Plan.ActivePatches[i].Rollout.TargetState != api.PatchTargetStateAbsent {
-			t.Fatalf("patch %q targetState = %q, want Absent", result.Plan.ActivePatches[i].ID, result.Plan.ActivePatches[i].Rollout.TargetState)
-		}
+	if len(result.Retired) != 2 {
+		t.Fatalf("retired patches = %#v, want both deleted entries", result.Retired)
+	}
+	if !result.Canceled || result.PatchID != "" {
+		t.Fatalf("batch delete canceled=%v patchID=%q, want true and empty patch ID", result.Canceled, result.PatchID)
 	}
 }
 
@@ -755,11 +755,23 @@ func TestCaptureUpdateRemovingAbsentEntryIsIdempotent(t *testing.T) {
 		t.Fatalf("idempotent delete CaptureUpdate() error = %v", err)
 	}
 	assertJSONEqual(t, result.Template, r0)
-	if result.Canceled || result.PatchID != "" {
-		t.Fatalf("idempotent delete was classified as a new cancellation: %#v", result)
+	if len(result.Plan.ActivePatches) != 0 {
+		t.Fatalf("withdrawing entry was not removed: %#v", result.Plan.ActivePatches)
 	}
-	if len(result.Plan.ActivePatches) != 1 || result.Plan.ActivePatches[0].Rollout.TargetState != api.PatchTargetStateAbsent {
-		t.Fatalf("withdrawing entry was not retained: %#v", result.Plan.ActivePatches)
+	// Deleting an already-withdrawn entry contributes no template change but is
+	// still a journal cancellation, so it is recorded as retired once.
+	if len(result.Retired) != 1 {
+		t.Fatalf("retired patches = %#v, want the withdrawn entry", result.Retired)
+	}
+
+	again := deepCopyPlan(result.Plan)
+	assertJSONEqual(t, result.Template, r0)
+	repeated, err := CaptureUpdate(r0, r0, result.Plan, again, CaptureOptions{SourceResourceVersion: "12", Replicas: 1})
+	if err != nil {
+		t.Fatalf("repeated delete CaptureUpdate() error = %v", err)
+	}
+	if repeated.Canceled || len(repeated.Retired) != 0 {
+		t.Fatalf("repeated delete produced another cancellation: %#v", repeated)
 	}
 }
 
