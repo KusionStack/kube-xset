@@ -62,13 +62,37 @@ func (r *RealSyncControl) convergeRetiredPatchReferences(
 	if len(retiredIDs) == 0 {
 		return identities, nil
 	}
-	_, catalog, err := buildMultiPatchCatalog(plan, syncContext.UpdatedRevision, syncContext.Revisions, builder)
+	base, catalog, err := buildMultiPatchCatalog(plan, syncContext.UpdatedRevision, syncContext.Revisions, builder)
 	if err != nil {
 		return nil, err
 	}
 	wrappersByID := make(map[int]*TargetWrapper, len(syncContext.TargetWrappers))
 	for _, wrapper := range syncContext.TargetWrappers {
 		wrappersByID[wrapper.ID] = wrapper
+	}
+
+	// Rebuilding the pre-deletion patch space needs a full synthetic catalog,
+	// so it is deferred until a reference actually requires decoding.
+	var decodingCatalog *xsetpatches.RevisionCatalog
+	decodingCatalogFor := func() (*xsetpatches.RevisionCatalog, error) {
+		if decodingCatalog != nil {
+			return decodingCatalog, nil
+		}
+		// Only the newest cancelled entries can still be referenced: the
+		// journal itself is capped, so a burst of deletions leaves at most that
+		// many vectors in flight while anything older has already converged.
+		budget := xsetpatches.DefaultMaxActivePatches - len(plan.ActivePatches)
+		extra := retired
+		if budget < len(retired) {
+			if budget <= 0 {
+				extra = nil
+			} else {
+				extra = retired[len(retired)-budget:]
+			}
+		}
+		decodingCatalog, err = xsetpatches.BuildRevisionCatalog(
+			base, syncContext.Revisions, xsetpatches.PlanWithPatches(plan, extra), builder)
+		return decodingCatalog, err
 	}
 
 	contextChanged := false
@@ -82,17 +106,21 @@ func (r *RealSyncControl) convergeRetiredPatchReferences(
 		if _, known := catalog.PatchIDsForRevision(identity.RevisionName); known {
 			continue
 		}
-		current, found := catalog.RevisionByName(identity.RevisionName)
+		decoding, err := decodingCatalogFor()
+		if err != nil {
+			return nil, err
+		}
+		// Decode the persisted reference in the patch space that existed before
+		// the cancellations, then remap the surviving vector onto the live
+		// catalog. Resolving by vector keeps this independent of where a
+		// workload nests its template inside the revision payload.
+		currentIDs, found := decoding.PatchIDsForRevision(identity.RevisionName)
 		if !found {
 			// Not ours to explain: execution state reports genuinely unknown
 			// revisions with better context.
 			continue
 		}
-		target, err := xsetpatches.StripRetiredPatches(current.Data.Raw, retired)
-		if err != nil {
-			return nil, fmt.Errorf("strip retired patches from instance %d revision %q: %w", identity.ID, identity.RevisionName, err)
-		}
-		converged, found := catalog.RevisionForPayload(target)
+		converged, found := catalog.RevisionFor(xsetpatches.ConvergePatchIDs(currentIDs, retiredIDs))
 		if !found {
 			return nil, fmt.Errorf("converged revision for instance %d after retiring %v is not representable", identity.ID, retiredIDs)
 		}
