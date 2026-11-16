@@ -1,0 +1,88 @@
+synccontrols/multipatch_cancellation.go
+  s_b4dad95dc810b2::t_82b40159b11c9c 240-241,254,257-259,261-273,277-278,280-281,283,287,290,292-293
+  s_9ce8dac0b366f4::t_955057153ff14a 242-253
+  s_9ce8dac0b366f4::t_8919a4211bdcfa 128-129,141-149
+  s_9ce8dac0b366f4::t_8eed4f5119aa89 135-140
+  s_9ce8dac0b366f4::t_10b104a7edb0f4 24,33-47,49-81,83-84
+  s_b4dad95dc810b2::t_a43990da35c41e 29,87-90,95,97-100,102,107-109,111-115,117-127,130-134,150-153,155-159,161-168,171-175,179-180,182-227,230,233-239
+patches/journal.go
+  s_b4dad95dc810b2::t_791bf846f2a79a 28-59
+resourcecontexts/default_adapters.go
+  s_b4dad95dc810b2::t_2220e2bce71aaf 37-39
+synccontrols/multipatch_test.go
+  s_b4dad95dc810b2::t_c8451e67c799b9 70-72
+patches/e2e_test.go
+  s_b4dad95dc810b2::t_afabc970d01af8 149
+  s_b4dad95dc810b2::t_3900beb2dc74d6 150
+  s_b4dad95dc810b2::t_450cc2e1cba101 161-168,170,172-173,175-176,179,181-182,184
+  s_b4dad95dc810b2::t_5b010b21d1e06b 160
+synccontrols/x_update.go
+  s_b4dad95dc810b2::t_80e76638e7f1a5 65,189-191
+resourcecontexts/patch_vector.go
+  s_b4dad95dc810b2::t_2220e2bce71aaf 1,6,9-16,18,21-24,26-28,30,33-37,40,43-44,46-48
+synccontrols/types.go
+  s_b4dad95dc810b2::t_80e76638e7f1a5 101-103
+docs/plans/2026-11-13-context-backed-patch-cancellation.md
+  s_b4dad95dc810b2::t_c658a772d30041 1-116
+docs/plans/2026-11-13-context-backed-patch-cancellation-design.md
+  s_b4dad95dc810b2::t_c658a772d30041 1-81
+api/resourcecontext_types.go
+  s_b4dad95dc810b2::t_2220e2bce71aaf 40,50-52
+patches/engine_test.go
+  s_b4dad95dc810b2::t_afabc970d01af8 759
+patches/vectors.go
+  s_b4dad95dc810b2::t_255337b2dd8a69 17,19-36
+synccontrols/multipatch_cancellation_test.go
+  s_b4dad95dc810b2::t_efd7d87aacb4cb 14,48-62,64-66,68-72,84-86,90-92,96-113,120-134,171,173-175,177,179,183-187,189-193,195-196,198-209,453-480,482,484,486
+  s_9ce8dac0b366f4::t_6686734896d461 380-395,397,399,401-430,433-434,436-440,442-452
+  s_b4dad95dc810b2::t_26c4ba0b276a7a 11,15,73-76,78-79,82,180-182
+  s_b4dad95dc810b2::t_03e0990cb3e292 140-143,145
+  s_b4dad95dc810b2::t_3b16252d40cb17 114-119
+  s_9ce8dac0b366f4::t_43d569e270ca0b 369-374
+  s_b4dad95dc810b2::t_165e5cbd8b84ea 135-139,144,146-166,168-170
+  s_b4dad95dc810b2::t_090b0d336fab1f 93-95
+  s_b4dad95dc810b2::t_450cc2e1cba101 5,18-20,22-47
+  s_9ce8dac0b366f4::t_5c1126f34def8e 287-292
+  s_9ce8dac0b366f4::t_66592856f3c5a8 213-223,225-254,256-258,260-263,265-267,269,271-273,275,278-286,293-297,299-300,302-306,310-336,338-340,342-345,347-349,351,353-355,357,360-361,363-364,366-368,375-376
+synccontrols/patch_state.go
+  s_b4dad95dc810b2::t_0a0d5c5fe963c9 19-20
+  s_b4dad95dc810b2::t_85596732bd9600 22
+  s_b4dad95dc810b2::t_d808a4ce5403c6 18
+synccontrols/multipatch.go
+  s_b4dad95dc810b2::t_d808a4ce5403c6 63-65,192,303
+  s_9ce8dac0b366f4::t_9e474aa60c7a6a 181
+  s_b4dad95dc810b2::t_bf5d5d1a7c5e34 42,45,67-69,111,126-128,227-229,261,298-302,304-305,307,391
+  s_b4dad95dc810b2::t_6967f81db35191 40-41,43-44,46-51
+  s_b4dad95dc810b2::t_791bf846f2a79a 70-74,306,382-390
+  s_b4dad95dc810b2::t_8cb8d5c8ef047a 58-62,66,209-216,220-222
+resourcecontexts/patch_vector_test.go
+  s_b4dad95dc810b2::t_10c46e1a311025 1,10-11,13,15-16,19,21,23-24,28-32,36-40,42-45
+synccontrols/multipatch_replace.go
+  s_b4dad95dc810b2::t_0c5efe5a85cf25 31,47-67,83
+go.mod
+  s_9ce8dac0b366f4::t_7cbf51d62f9f58 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7e77b05bfec2bf4b5b9f4a2e681af7b290b081f2",
+  "prompts": {},
+  "sessions": {
+    "s_9ce8dac0b366f4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e4a043d-5e2d-429b-814e-91f9001dc8a0",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "youngLiuHY <qyliu1996@163.com>"
+    },
+    "s_b4dad95dc810b2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1d3be-21b4-7c23-9eed-76b6ae476595",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "youngLiuHY <qyliu1996@163.com>"
+    }
+  }
+}
