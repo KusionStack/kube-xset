@@ -98,6 +98,9 @@ type TargetUpdateInfo struct {
 	// planning this update. Values are removed only with JSON Patch test
 	// preconditions, so a newer command cannot be consumed accidentally.
 	CommandSnapshot map[string]string
+	// PatchUpdateDeferred suppresses a physical update when the revision
+	// mismatch exists only to prepare a future rebuild after cancellation.
+	PatchUpdateDeferred bool
 
 	SubResourcesChanged
 

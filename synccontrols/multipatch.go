@@ -37,30 +37,41 @@ import (
 var ErrConcurrentPatchRolloutDisabled = errors.New("ConcurrentPatchRollout feature gate is disabled")
 
 type multiPatchIdentity struct {
-	ID                 int
-	RevisionName       string
-	Labels             map[string]string
-	New                bool
-	Placeholder        bool
-	ReplaceOriginID    *int
-	IntentRevisionName string
-	IntentPatchIDs     []string
+	ID                  int
+	RevisionName        string
+	ContextRevisionName string
+	AppliedPatchIDs     []string
+	DesiredPatchIDs     []string
+	PatchUpdateDeferred bool
+	Labels              map[string]string
+	New                 bool
+	Placeholder         bool
+	ReplaceOriginID     *int
+	IntentRevisionName  string
+	IntentPatchIDs      []string
 }
 
 // MultiPatchSyncContext is the per-reconcile execution model. It translates
 // patch vectors into full revisions so the existing update implementations can
 // remain unaware of patch composition.
 type MultiPatchSyncContext struct {
-	Plan             *api.RevisionPlan
-	Status           *api.MultiPatchRevisionStatus
-	Catalog          *xsetpatches.RevisionCatalog
-	InstancePlans    map[int]xsetpatches.InstancePlan
-	CurrentPatchIDs  map[int][]string
-	DesiredRevisions map[int]*appsv1.ControllerRevision
-	// RetiredPatches lists cancelled journal entries whose instances have not
-	// necessarily been rebuilt yet. They stay out of the plan but remain
-	// auditable and keep retired command labels harmless.
-	RetiredPatches []api.PatchRevision
+	Plan            *api.RevisionPlan
+	Status          *api.MultiPatchRevisionStatus
+	Catalog         *xsetpatches.RevisionCatalog
+	InstancePlans   map[int]xsetpatches.InstancePlan
+	CurrentPatchIDs map[int][]string
+	// ContextAppliedPatchIDs marks vectors loaded from ResourceContext rather
+	// than inferred from the current active revision catalog.
+	ContextAppliedPatchIDs map[int]bool
+	DesiredRevisions       map[int]*appsv1.ControllerRevision
+	// DeferredTargetUpdates records revision mismatches caused only by patch
+	// cancellation. They are rebuild intent, not permission to touch a live target.
+	DeferredTargetUpdates map[int]bool
+	// PendingDeletedPatchIDs are status tombstones no longer present in spec.
+	PendingDeletedPatchIDs []string
+	// CompletedDeletedPatchIDs allows status calculation to remove tombstones
+	// only after context-only cancellation convergence is durable.
+	CompletedDeletedPatchIDs map[string]bool
 	// LogicalIDs groups physical replacement peers without hiding their own revisions.
 	LogicalIDs map[int]int
 	Generation int64
@@ -90,18 +101,6 @@ func (r *RealSyncControl) prepareMultiPatch(ctx context.Context, xsetObject api.
 		return err
 	}
 
-	retired, err := retiredPatchesOf(xsetObject, operation.GetMultiPatchStatus(xsetObject))
-	if err != nil {
-		return err
-	}
-	identities, err = r.convergeRetiredPatchReferences(
-		ctx, xsetObject, syncContext, plan, identities, retired,
-		operation.BuildMultiPatchRevision, operation.MultiPatchCommandLabelPrefix(),
-	)
-	if err != nil {
-		return err
-	}
-
 	state, err := buildMultiPatchExecutionState(
 		plan,
 		operation.GetMultiPatchStatus(xsetObject),
@@ -109,7 +108,7 @@ func (r *RealSyncControl) prepareMultiPatch(ctx context.Context, xsetObject api.
 		syncContext.UpdatedRevision,
 		syncContext.Revisions,
 		identities,
-		retired,
+		nil,
 		operation.BuildMultiPatchRevision,
 		operation.MultiPatchCommandLabelPrefix(),
 		r.xsetLabelAnnoMgr.Value(api.XSetUpdateIndicationLabelKey),
@@ -123,6 +122,9 @@ func (r *RealSyncControl) prepareMultiPatch(ctx context.Context, xsetObject api.
 		state.SyncError = ErrConcurrentPatchRolloutDisabled
 		syncContext.MultiPatch = state
 		return ErrConcurrentPatchRolloutDisabled
+	}
+	if err := r.convergeMultiPatchContexts(ctx, xsetObject, syncContext, identities, state, operation.MultiPatchCommandLabelPrefix()); err != nil {
+		return err
 	}
 
 	knownRevisions := make(map[string]struct{}, len(syncContext.Revisions))
@@ -176,6 +178,7 @@ func buildMultiPatchExecutionState(
 	}
 
 	resultStatus := copyMultiPatchStatus(status)
+	pendingDeletedPatchIDs := derivePendingDeletedPatchIDs(plan, status, identities, commandLabelPrefix)
 	base, catalog, err := buildMultiPatchCatalog(plan, updatedRevision, history, builder)
 	if err != nil {
 		return nil, err
@@ -186,6 +189,7 @@ func buildMultiPatchExecutionState(
 	}
 	resultStatus.BaseRevision = resolvedBase.Name
 	currentByID := make(map[int][]string, len(identities))
+	contextAppliedByID := make(map[int]bool, len(identities))
 	intendedByID := make(map[int][]string)
 	replacementIDs := make(map[int]bool)
 	activePatchIDs := make(map[string]bool)
@@ -202,13 +206,27 @@ func buildMultiPatchExecutionState(
 		if identity.RevisionName != "" {
 			var found bool
 			currentPatchIDs, found = catalog.PatchIDsForRevision(identity.RevisionName)
+			if !found && identity.AppliedPatchIDs != nil {
+				// A live revision can legitimately fall outside the active
+				// catalog after cancellation. In that case ResourceContext is
+				// the authoritative observation of the still-running payload.
+				currentPatchIDs = append([]string(nil), identity.AppliedPatchIDs...)
+				contextAppliedByID[identity.ID] = true
+				found = true
+			}
 			if !found && !(identity.Placeholder && replacementIDs[identity.ID]) {
 				return nil, fmt.Errorf("identity %d references unknown revision %q", identity.ID, identity.RevisionName)
 			}
+		} else if identity.AppliedPatchIDs != nil {
+			currentPatchIDs = append([]string(nil), identity.AppliedPatchIDs...)
+			contextAppliedByID[identity.ID] = true
 		} else if !identity.New {
 			return nil, fmt.Errorf("identity %d has no current revision", identity.ID)
 		}
 		currentByID[identity.ID] = append([]string(nil), currentPatchIDs...)
+		if identity.PatchUpdateDeferred && identity.DesiredPatchIDs != nil {
+			intendedByID[identity.ID] = append([]string(nil), identity.DesiredPatchIDs...)
+		}
 		if identity.IntentRevisionName != "" {
 			ids, found := catalog.PatchIDsForRevision(identity.IntentRevisionName)
 			if identity.IntentPatchIDs != nil {
@@ -240,7 +258,7 @@ func buildMultiPatchExecutionState(
 		CommandLabelPrefix: commandLabelPrefix,
 		LegacyCommandLabel: legacyCommandLabel,
 		BaseRevision:       base.Name,
-		RetiredPatchIDs:    xsetpatches.RetiredPatchIDs(retired),
+		RetiredPatchIDs:    pendingDeletedPatchIDs,
 	})
 	if err != nil {
 		return nil, err
@@ -276,16 +294,17 @@ func buildMultiPatchExecutionState(
 	}
 	resultStatus.HeadRevision = head.Name
 
-	resultStatus.RetiredPatches = append([]api.PatchRevision(nil), retired...)
 	return &MultiPatchSyncContext{
-		Plan:             plan,
-		Status:           resultStatus,
-		Catalog:          catalog,
-		InstancePlans:    instancePlans,
-		CurrentPatchIDs:  currentByID,
-		DesiredRevisions: desiredRevisions,
-		LogicalIDs:       logicalIDs,
-		RetiredPatches:   append([]api.PatchRevision(nil), retired...),
+		Plan:                   plan,
+		Status:                 resultStatus,
+		Catalog:                catalog,
+		InstancePlans:          instancePlans,
+		CurrentPatchIDs:        currentByID,
+		ContextAppliedPatchIDs: contextAppliedByID,
+		DesiredRevisions:       desiredRevisions,
+		DeferredTargetUpdates:  make(map[int]bool),
+		PendingDeletedPatchIDs: append([]string(nil), pendingDeletedPatchIDs...),
+		LogicalIDs:             logicalIDs,
 	}, nil
 }
 
@@ -359,6 +378,16 @@ func (r *RealSyncControl) calculateMultiPatchStatus(syncContext *SyncContext) {
 	oldStatuses := make(map[string]api.PatchRevisionStatus, len(state.Status.PatchStatuses))
 	for i := range state.Status.PatchStatuses {
 		oldStatuses[state.Status.PatchStatuses[i].ID] = state.Status.PatchStatuses[i]
+	}
+	for _, id := range state.PendingDeletedPatchIDs {
+		if state.CompletedDeletedPatchIDs[id] {
+			continue
+		}
+		if old, exists := oldStatuses[id]; exists {
+			status := old
+			status.Conditions = append([]metav1.Condition(nil), old.Conditions...)
+			statuses[id] = &status
+		}
 	}
 	for i := range state.Plan.ActivePatches {
 		patch := &state.Plan.ActivePatches[i]

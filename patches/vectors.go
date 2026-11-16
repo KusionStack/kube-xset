@@ -14,13 +14,23 @@
  * limitations under the License.
  */
 
-package api
+package patches
 
-// RetiredPatchesAnnotation carries the journal entries deleted by an update.
-//
-// Deleting a patch from ActivePatches means "cancel this patch without rolling
-// back the instances that already carry it". The plan itself no longer contains
-// the entry, so the retired payload is passed out-of-band: admission serializes
-// the removed PatchRevision list into this annotation and the sync control uses
-// it to rewrite instance vectors from `current - retired`.
-const RetiredPatchesAnnotation = "xset.kusionstack.io/retired-patches"
+// ConvergePatchIDs returns the canonical vector after removing the supplied
+// IDs. It is used to derive persisted rebuild intent from applied identity.
+func ConvergePatchIDs(current, removed []string) []string {
+	if len(removed) == 0 {
+		return canonicalIDs(current)
+	}
+	drop := make(map[string]struct{}, len(removed))
+	for _, id := range removed {
+		drop[id] = struct{}{}
+	}
+	result := make([]string, 0, len(current))
+	for _, id := range canonicalIDs(current) {
+		if _, exists := drop[id]; !exists {
+			result = append(result, id)
+		}
+	}
+	return result
+}

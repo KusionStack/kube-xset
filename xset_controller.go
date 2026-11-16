@@ -276,9 +276,6 @@ func copyMultiPatchRevisionStatus(in *api.MultiPatchRevisionStatus) *api.MultiPa
 		return nil
 	}
 	out := &api.MultiPatchRevisionStatus{BaseRevision: in.BaseRevision, HeadRevision: in.HeadRevision}
-	// Retired patches are the audit trail for journal deletions; dropping them
-	// here would erase the cancellation before status is persisted.
-	out.RetiredPatches = append([]api.PatchRevision(nil), in.RetiredPatches...)
 	out.PatchStatuses = make([]api.PatchRevisionStatus, len(in.PatchStatuses))
 	copy(out.PatchStatuses, in.PatchStatuses)
 	for i := range out.PatchStatuses {

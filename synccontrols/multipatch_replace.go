@@ -28,6 +28,7 @@ import (
 
 	"kusionstack.io/kube-xset/api"
 	xsetpatches "kusionstack.io/kube-xset/patches"
+	"kusionstack.io/kube-xset/resourcecontexts"
 )
 
 const replacementPatchIntentAnnotation = "xset.kusionstack.io/replace-patch-intent"
@@ -43,6 +44,27 @@ func (r *RealSyncControl) multiPatchIdentities(ctx *SyncContext, wrappers map[in
 	identities := make([]multiPatchIdentity, 0, len(ctx.OwnedIds))
 	for id, detail := range ctx.OwnedIds {
 		identity := multiPatchIdentity{ID: id, Placeholder: true}
+		identity.ContextRevisionName, _ = r.resourceContextControl.Get(detail, api.EnumRevisionContextDataKey)
+		if raw, exists := r.resourceContextControl.Get(detail, api.EnumAppliedPatchIDsContextDataKey); exists {
+			ids, err := resourcecontexts.DecodePatchIDs(raw)
+			if err != nil {
+				return nil, fmt.Errorf("decode applied patch vector for identity %d: %w", id, err)
+			}
+			identity.AppliedPatchIDs = ids
+		}
+		if raw, exists := r.resourceContextControl.Get(detail, api.EnumDesiredPatchIDsContextDataKey); exists {
+			ids, err := resourcecontexts.DecodePatchIDs(raw)
+			if err != nil {
+				return nil, fmt.Errorf("decode desired patch vector for identity %d: %w", id, err)
+			}
+			identity.DesiredPatchIDs = ids
+		}
+		if raw, exists := r.resourceContextControl.Get(detail, api.EnumPatchUpdateDeferredContextDataKey); exists {
+			if raw != "true" {
+				return nil, fmt.Errorf("invalid deferred patch update marker %q for identity %d", raw, id)
+			}
+			identity.PatchUpdateDeferred = true
+		}
 		_, identity.New = r.resourceContextControl.Get(detail, api.EnumJustCreateContextDataKey)
 		if wrapper := wrappers[id]; wrapper != nil && !wrapper.PlaceHolder {
 			identity.Placeholder = false
@@ -58,7 +80,7 @@ func (r *RealSyncControl) multiPatchIdentities(ctx *SyncContext, wrappers map[in
 			}
 		}
 		if identity.RevisionName == "" {
-			identity.RevisionName, _ = r.resourceContextControl.Get(detail, api.EnumRevisionContextDataKey)
+			identity.RevisionName = identity.ContextRevisionName
 		}
 		if raw, exists := r.resourceContextControl.Get(detail, api.EnumReplaceOriginTargetIDContextDataKey); exists {
 			origin, err := strconv.Atoi(raw)

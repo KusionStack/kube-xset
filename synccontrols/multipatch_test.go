@@ -67,7 +67,9 @@ func TestBuildMultiPatchExecutionStateResolvesHistoricalAndDesiredVectors(t *tes
 	identities := []multiPatchIdentity{
 		{ID: 0, RevisionName: "r0"},
 		{ID: 1, RevisionName: "r0"},
-		{ID: 2, RevisionName: "r1"},
+		// A stale persisted observation must be refreshed from a live revision
+		// that is still representable in the active catalog.
+		{ID: 2, RevisionName: "r1", AppliedPatchIDs: []string{}},
 	}
 
 	state, err := buildMultiPatchExecutionState(plan, nil, r0, r2, []*appsv1.ControllerRevision{r0, r1, r2}, identities, nil, multiPatchTestRevisionBuilder, "patch/", "legacy")

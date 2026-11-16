@@ -62,6 +62,7 @@ func (r *RealSyncControl) attachTargetUpdateInfo(_ context.Context, xsetObject a
 		if syncContext.MultiPatch != nil {
 			updateInfo.CommandSnapshot = syncContext.MultiPatch.InstancePlans[target.ID].CommandSnapshot
 			updateInfo.multiPatchIntent = &replacementPatchIntent{Version: 1, OwnerUID: string(xsetObject.GetUID()), Revision: desiredRevision.Name, PatchIDs: append([]string{}, syncContext.MultiPatch.InstancePlans[target.ID].DesiredPatchIDs...)}
+			updateInfo.PatchUpdateDeferred = syncContext.MultiPatch.DeferredTargetUpdates[target.ID]
 		}
 
 		// decide this target current revision, or nil if not indicated
@@ -185,6 +186,9 @@ func (r *RealSyncControl) decideTargetToUpdate(xsetController api.XSetController
 		if plan != nil && plan.Mode == api.RevisionModeConcurrentPatches {
 			var targets []*TargetUpdateInfo
 			for _, targetInfo := range filteredPodInfos {
+				if targetInfo.PatchUpdateDeferred && !targetInfo.DecorationChanged && !targetInfo.PvcTmpHashChanged {
+					continue
+				}
 				if !targetInfo.IsUpdatedRevision || targetInfo.DecorationChanged || targetInfo.PvcTmpHashChanged {
 					targets = append(targets, targetInfo)
 				}

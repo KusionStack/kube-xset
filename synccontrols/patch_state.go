@@ -15,8 +15,11 @@ import (
 func targetPatchState(owner metav1.Object, state *MultiPatchSyncContext, target *TargetWrapper) (*api.TargetPatchState, error) {
 	revision := target.GetLabels()[appsv1.ControllerRevisionHashLabelKey]
 	applied, ok := state.Catalog.PatchIDsForRevision(revision)
+	if !ok && state.ContextAppliedPatchIDs[target.ID] {
+		applied, ok = state.CurrentPatchIDs[target.ID]
+	}
 	if !ok {
-		return nil, fmt.Errorf("target %s references unknown revision %q", target.GetName(), revision)
+		return nil, fmt.Errorf("target %s has no applied patch vector", target.GetName())
 	}
 	planned, ok := state.InstancePlans[target.ID]
 	if !ok || state.DesiredRevisions[target.ID] == nil {

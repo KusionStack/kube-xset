@@ -661,12 +661,6 @@ func TestCaptureUpdateRemovedEntryRetiresPatchAndReversesTemplate(t *testing.T) 
 	if len(result.Plan.ActivePatches) != 0 {
 		t.Fatalf("active patches = %#v, want deleted entry removed from the journal", result.Plan.ActivePatches)
 	}
-	if len(result.Retired) != 1 || result.Retired[0].ID != captured.Plan.ActivePatches[0].ID {
-		t.Fatalf("retired patches = %#v, want the deleted entry", result.Retired)
-	}
-	if got := DefaultRollout(result.Retired[0].Rollout).TargetState; got != api.PatchTargetStateApplied {
-		t.Fatalf("retired targetState = %q, want the original Applied state", got)
-	}
 }
 
 func TestCaptureUpdateRemovedEntryAcceptsAlreadyReversedTemplate(t *testing.T) {
@@ -710,9 +704,6 @@ func TestCaptureUpdateRemovedEntriesWithdrawAtomically(t *testing.T) {
 	assertJSONEqual(t, result.Template, r0)
 	if len(result.Plan.ActivePatches) != 0 {
 		t.Fatalf("active patches = %#v, want both deleted entries removed", result.Plan.ActivePatches)
-	}
-	if len(result.Retired) != 2 {
-		t.Fatalf("retired patches = %#v, want both deleted entries", result.Retired)
 	}
 	if !result.Canceled || result.PatchID != "" {
 		t.Fatalf("batch delete canceled=%v patchID=%q, want true and empty patch ID", result.Canceled, result.PatchID)
@@ -758,11 +749,6 @@ func TestCaptureUpdateRemovingAbsentEntryIsIdempotent(t *testing.T) {
 	if len(result.Plan.ActivePatches) != 0 {
 		t.Fatalf("withdrawing entry was not removed: %#v", result.Plan.ActivePatches)
 	}
-	// Deleting an already-withdrawn entry contributes no template change but is
-	// still a journal cancellation, so it is recorded as retired once.
-	if len(result.Retired) != 1 {
-		t.Fatalf("retired patches = %#v, want the withdrawn entry", result.Retired)
-	}
 
 	again := deepCopyPlan(result.Plan)
 	assertJSONEqual(t, result.Template, r0)
@@ -770,7 +756,7 @@ func TestCaptureUpdateRemovingAbsentEntryIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("repeated delete CaptureUpdate() error = %v", err)
 	}
-	if repeated.Canceled || len(repeated.Retired) != 0 {
+	if repeated.Canceled {
 		t.Fatalf("repeated delete produced another cancellation: %#v", repeated)
 	}
 }

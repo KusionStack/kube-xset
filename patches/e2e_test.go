@@ -20,7 +20,6 @@ import (
 	"reflect"
 	"testing"
 
-	appsv1 "k8s.io/api/apps/v1"
 	"kusionstack.io/kube-xset/api"
 )
 
@@ -147,8 +146,8 @@ func TestConcurrentPatchDeletionE2E(t *testing.T) {
 	if err != nil {
 		t.Fatalf("delete P1: %v", err)
 	}
-	if !result.Canceled || result.PatchID != p1 || len(result.Retired) != 1 || result.Retired[0].ID != p1 {
-		t.Fatalf("delete result = %#v, want P1 retired", result)
+	if !result.Canceled || result.PatchID != p1 {
+		t.Fatalf("delete result = %#v, want P1 canceled without exported payload", result)
 	}
 	if len(result.Plan.ActivePatches) != 1 || result.Plan.ActivePatches[0].ID != p2 {
 		t.Fatalf("journal after deletion = %#v, want only P2", result.Plan.ActivePatches)
@@ -158,63 +157,29 @@ func TestConcurrentPatchDeletionE2E(t *testing.T) {
 	deletedHead := []byte(`{"spec":{"runtime":{"artifact":"v1","env":[{"name":"LOG_LEVEL","value":"debug"}]}}}`)
 	assertJSONEqual(t, result.Template, deletedHead)
 
-	// Reconciliation rebuilds the catalog from the post-deletion Head and
-	// resolves each instance payload back to a representable vector.
-	base := testRevision("r0", 1, string(r0))
-	history := []*appsv1.ControllerRevision{
-		base,
-		testRevision("r1", 2, string(r1)),
-		testRevision("r2", 3, string(r2)),
-	}
-	catalog, err := BuildRevisionCatalog(base, history, result.Plan, testRevisionBuilder)
-	if err != nil {
-		t.Fatalf("build catalog: %v", err)
-	}
-	convergedP1, err := StripRetiredPatches(history[1].Data.Raw, result.Retired)
-	if err != nil {
-		t.Fatalf("strip P1 from r1: %v", err)
-	}
-	p1Instance, ok := catalog.RevisionForPayload(convergedP1)
-	if !ok || p1Instance.Name != "r0" {
-		t.Fatalf("P1 instance converged to %v, %v, want r0", p1Instance, ok)
-	}
-	convergedP1P2, err := StripRetiredPatches(history[2].Data.Raw, result.Retired)
-	if err != nil {
-		t.Fatalf("strip P1 from r2: %v", err)
-	}
-	p2Instance, ok := catalog.RevisionForPayload(convergedP1P2)
-	if !ok {
-		t.Fatalf("P1+P2 instance did not converge to a representable revision")
-	}
-	assertJSONEqual(t, p2Instance.Data.Raw, deletedHead)
-	if ids, known := catalog.PatchIDsForRevision(p2Instance.Name); !known || !reflect.DeepEqual(ids, []string{p2}) {
-		t.Fatalf("P1+P2 instance converged to patch vector %#v, %v, want [%s]", ids, known, p2)
-	}
+}
 
-	planned, err := PlanInstances(result.Plan, []InstanceState{
-		{ID: 0, AppliedPatchIDs: []string{p1}},
-		{ID: 1, AppliedPatchIDs: []string{p1, p2}},
-	}, PlanOptions{
-		CommandLabelPrefix: "aseset.alipay.com/update-",
-		BaseRevision:       p1Instance.Name,
-		RetiredPatchIDs:    RetiredPatchIDs(result.Retired),
+func TestConcurrentPatchDeletionDoesNotExportRetiredPatchPayload(t *testing.T) {
+	base := []byte(`{"spec":{"runtime":{"artifact":"v1"}}}`)
+	updated := []byte(`{"spec":{"runtime":{"artifact":"v2"}}}`)
+	plan := &api.RevisionPlan{Mode: api.RevisionModeConcurrentPatches}
+	captured, err := CaptureUpdate(base, updated, plan, plan, CaptureOptions{
+		SourceResourceVersion: "300", Replicas: 1, Schema: aseTemplateSchema,
 	})
 	if err != nil {
-		t.Fatalf("plan after deletion: %v", err)
+		t.Fatalf("capture patch: %v", err)
 	}
-	if got := planned[0].CurrentPatchIDs; len(got) != 0 {
-		t.Fatalf("identity 0 current patches = %#v, want retired P1 dropped", got)
+	request := deepCopyPlan(captured.Plan)
+	request.ActivePatches = nil
+
+	deleted, err := CaptureUpdate(updated, updated, captured.Plan, request, CaptureOptions{
+		SourceResourceVersion: "301", Replicas: 1, Schema: aseTemplateSchema,
+	})
+	if err != nil {
+		t.Fatalf("delete patch: %v", err)
 	}
-	if got, want := planned[0].DesiredPatchIDs, []string{p2}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("identity 0 desired patches = %#v, want %#v (P2 is fully applied)", got, want)
+	if len(deleted.Plan.ActivePatches) != 0 {
+		t.Fatalf("deleted plan = %#v, want empty journal", deleted.Plan.ActivePatches)
 	}
-	if got, want := planned[1].CurrentPatchIDs, []string{p2}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("identity 1 current patches = %#v, want %#v", got, want)
-	}
-	if got, want := planned[1].DesiredPatchIDs, []string{p2}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("identity 1 desired patches = %#v, want %#v", got, want)
-	}
-	if p1Instance.Name == p2Instance.Name {
-		t.Fatalf("both instances converged to %q, want distinct post-deletion vectors", p1Instance.Name)
-	}
+	assertJSONEqual(t, deleted.Template, base)
 }

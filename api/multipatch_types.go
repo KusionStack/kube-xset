@@ -87,11 +87,6 @@ type MultiPatchRevisionStatus struct {
 	BaseRevision  string                `json:"baseRevision,omitempty"`
 	HeadRevision  string                `json:"headRevision,omitempty"`
 	PatchStatuses []PatchRevisionStatus `json:"patchStatuses,omitempty"`
-	// RetiredPatches records entries that were cancelled by deleting them from
-	// the journal. Instances referencing them are relabeled to `current - id`
-	// without rolling back; the list keeps that cancelled state auditable after
-	// the journal entry is gone.
-	RetiredPatches []PatchRevision `json:"retiredPatches,omitempty"`
 }
 
 type PatchRevisionStatus struct {

@@ -50,10 +50,6 @@ type CaptureResult struct {
 	Plan     *api.RevisionPlan
 	PatchID  string
 	Canceled bool
-	// Retired lists journal entries deleted by this update. The plan no longer
-	// contains them, so adapters must persist these payloads (the retired patch
-	// annotation) for the sync control to converge instance vectors.
-	Retired []api.PatchRevision
 }
 
 // CaptureUpdate classifies one workload update. System-owned journal fields
@@ -358,7 +354,6 @@ func captureJournalTransitions(oldTemplate, currentTemplate []byte, plan *api.Re
 		Plan:     plan,
 		PatchID:  patchID,
 		Canceled: true,
-		Retired:  append([]api.PatchRevision(nil), retired...),
 	}, nil
 }
 

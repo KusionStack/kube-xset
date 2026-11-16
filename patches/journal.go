@@ -25,6 +25,38 @@ import (
 	"kusionstack.io/kube-xset/api"
 )
 
+// PendingDeletedPatchIDs returns status entries whose patch has been removed
+// from the desired journal. They are durable cancellation tombstones until
+// every identity context has converged.
+func PendingDeletedPatchIDs(plan *api.RevisionPlan, status *api.MultiPatchRevisionStatus) []string {
+	if status == nil || len(status.PatchStatuses) == 0 {
+		return nil
+	}
+	active := make(map[string]struct{})
+	if plan != nil {
+		active = make(map[string]struct{}, len(plan.ActivePatches))
+		for i := range plan.ActivePatches {
+			active[plan.ActivePatches[i].ID] = struct{}{}
+		}
+	}
+	pending := make(map[string]struct{}, len(status.PatchStatuses))
+	for i := range status.PatchStatuses {
+		id := status.PatchStatuses[i].ID
+		if id == "" {
+			continue
+		}
+		if _, exists := active[id]; !exists {
+			pending[id] = struct{}{}
+		}
+	}
+	result := make([]string, 0, len(pending))
+	for id := range pending {
+		result = append(result, id)
+	}
+	sort.Strings(result)
+	return result
+}
+
 // DefaultRollout returns a copy with API defaults applied. It does not mutate
 // the caller's value.
 func DefaultRollout(rollout api.PatchRolloutStrategy) api.PatchRolloutStrategy {
