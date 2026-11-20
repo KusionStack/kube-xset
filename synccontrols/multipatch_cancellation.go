@@ -142,7 +142,8 @@ func (r *RealSyncControl) convergeMultiPatchContexts(
 			// cancelled patches. An active patch the target never received is
 			// genuine rollout work: keeping the target deferred would wedge the
 			// release that follows a cancellation.
-			deferred = patchIDSlicesEqual(cancellationOnly, desired) &&
+			deferred = desiredRevision.Name != identity.RevisionName &&
+				patchIDSlicesEqual(cancellationOnly, desired) &&
 				!introducesUnappliedActivePatch(desired, applied, state.PendingDeletedPatchIDs) &&
 				(identity.PatchUpdateDeferred ||
 					containsAnyPatchID(applied, state.PendingDeletedPatchIDs) ||

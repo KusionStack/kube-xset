@@ -224,7 +224,9 @@ func buildMultiPatchExecutionState(
 			return nil, fmt.Errorf("identity %d has no current revision", identity.ID)
 		}
 		currentByID[identity.ID] = append([]string(nil), currentPatchIDs...)
-		if identity.PatchUpdateDeferred && identity.DesiredPatchIDs != nil {
+		// A resolvable live revision is authoritative for active patch membership.
+		// Preserve cancellation intent only when the context supplied that vector.
+		if contextAppliedByID[identity.ID] && identity.PatchUpdateDeferred && identity.DesiredPatchIDs != nil {
 			intendedByID[identity.ID] = append([]string(nil), identity.DesiredPatchIDs...)
 		}
 		if identity.IntentRevisionName != "" {

@@ -170,6 +170,96 @@ func TestDeletedPatchConvergesOnlyResourceContextAndSurvivesRestart(t *testing.T
 	}
 }
 
+// A new ByLabel patch can have the same payload as a canceled patch that is
+// still running. The active catalog then proves the new patch is already
+// present; stale cancellation intent must not turn it into PendingRemove.
+func TestCancelledPatchSameTemplateRepublishConvergesWithoutCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		desired string
+	}{
+		{name: "empty cancellation intent", desired: `[]`},
+		{name: "already satisfied intent with stale deferred marker", desired: `["p-new"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r0 := multiPatchTestRevision("r0", 1, `{"spec":{"a":"0"}}`)
+			r1 := multiPatchTestRevision("r1", 2, `{"spec":{"a":"1"}}`)
+			patch := multiPatchTestPatch(t, "p-new", `.spec.a`, `"1"`, `"0"`, 0)
+			patch.Rollout = api.PatchRolloutStrategy{
+				Type: api.PatchRolloutStrategyTypeByLabel, ByLabel: &api.PatchByLabel{},
+				TargetState: api.PatchTargetStateApplied,
+			}
+			controller := &cancellationPatchController{
+				syncControlTestController: syncControlTestController{plan: &api.RevisionPlan{
+					Mode: api.RevisionModeConcurrentPatches, ActivePatches: []api.PatchRevision{patch},
+				}},
+				status: &api.MultiPatchRevisionStatus{},
+			}
+			detail := &api.ContextDetail{ID: 0, Data: map[string]string{
+				testContextKey(api.EnumRevisionContextDataKey):            "r0",
+				testContextKey(api.EnumAppliedPatchIDsContextDataKey):     `["p-old"]`,
+				testContextKey(api.EnumDesiredPatchIDsContextDataKey):     tc.desired,
+				testContextKey(api.EnumPatchUpdateDeferredContextDataKey): "true",
+			}}
+			pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "instance-0", Namespace: "default", Labels: map[string]string{
+				appsv1.ControllerRevisionHashLabelKey: "r1",
+			}}}
+			wrapper := &TargetWrapper{ID: 0, Object: pod}
+			scheme := runtime.NewScheme()
+			if err := corev1.AddToScheme(scheme); err != nil {
+				t.Fatal(err)
+			}
+			control := &RealSyncControl{
+				xsetController: controller, xsetLabelAnnoMgr: api.NewXSetLabelAnnotationManager(nil),
+				resourceContextControl: &recordingResourceContexts{},
+			}
+			control.Client = fake.NewClientBuilder().WithScheme(scheme).WithObjects(pod).Build()
+			syncContext := &SyncContext{
+				CurrentRevision: r0, UpdatedRevision: r1,
+				TargetWrappers: []*TargetWrapper{wrapper}, OwnedIds: map[int]*api.ContextDetail{0: detail},
+			}
+			for reconcile := 0; reconcile < 3; reconcile++ {
+				// Reconstruct execution state from persisted context and history,
+				// as a restarted controller would, without issuing an apply command.
+				syncContext.MultiPatch = nil
+				syncContext.Revisions = []*appsv1.ControllerRevision{r0, r1}
+				if err := control.prepareMultiPatch(context.Background(), syncControlTestOwner(), syncContext); err != nil {
+					t.Fatal(err)
+				}
+				for _, key := range []api.ResourceContextKeyEnum{api.EnumAppliedPatchIDsContextDataKey, api.EnumDesiredPatchIDsContextDataKey} {
+					if got := mustContextPatchIDs(t, detail, key); !reflect.DeepEqual(got, []string{"p-new"}) {
+						t.Fatalf("reconcile %d context vector %v = %v, want [p-new]", reconcile, key, got)
+					}
+				}
+				if syncContext.MultiPatch.DeferredTargetUpdates[0] {
+					t.Fatal("satisfied target remains deferred")
+				}
+				if _, exists := detail.Get(testContextKey(api.EnumPatchUpdateDeferredContextDataKey)); exists {
+					t.Fatal("persisted deferred marker was not cleared")
+				}
+				state, err := targetPatchState(syncControlTestOwner(), syncContext.MultiPatch, wrapper)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(state.AppliedPatchIDs, []string{"p-new"}) || !reflect.DeepEqual(state.DesiredPatchIDs, []string{"p-new"}) {
+					t.Fatalf("unexpected patch snapshot: %+v", state)
+				}
+				if state.CurrentRevision != "r1" || state.DesiredRevision != "r1" {
+					t.Fatalf("unexpected revision mismatch: %+v", state)
+				}
+				infos := []*TargetUpdateInfo{{
+					TargetWrapper: wrapper, CurrentRevision: r1,
+					UpdateRevision: syncContext.MultiPatch.DesiredRevisions[0], IsUpdatedRevision: true,
+					PatchUpdateDeferred: syncContext.MultiPatch.DeferredTargetUpdates[0],
+				}}
+				if selected := control.decideTargetToUpdate(controller, syncControlTestOwner(), infos); len(selected) != 0 {
+					t.Fatalf("selected %d physical updates for an already satisfied patch", len(selected))
+				}
+			}
+		})
+	}
+}
+
 func TestDeferredCancellationPlaceholderUsesContextRevision(t *testing.T) {
 	r0 := multiPatchTestRevision("r0", 1, `{"spec":{"a":"0"}}`)
 	empty, err := resourcecontexts.EncodePatchIDs(nil)
