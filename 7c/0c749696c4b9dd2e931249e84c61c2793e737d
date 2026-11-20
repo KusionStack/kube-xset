@@ -1,0 +1,18 @@
+synccontrols/multipatch.go
+  h_13088f1fe10508 227-229
+synccontrols/multipatch_cancellation.go
+  h_13088f1fe10508 145-146
+synccontrols/multipatch_cancellation_test.go
+  h_13088f1fe10508 173-262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7c0c749696c4b9dd2e931249e84c61c2793e737d",
+  "prompts": {},
+  "humans": {
+    "h_13088f1fe10508": {
+      "author": "youngLiuHY <qyliu1996@163.com>"
+    }
+  }
+}
