@@ -37,7 +37,7 @@ type ResourceContextAdapter interface {
 // ResourceContextKeyEnum defines the key of resource context
 type ResourceContextKeyEnum int
 
-const EnumContextKeyNum = 8
+const EnumContextKeyNum = 11
 const (
 	EnumOwnerContextKey ResourceContextKeyEnum = iota
 	EnumRevisionContextDataKey
@@ -47,6 +47,9 @@ const (
 	EnumScaleInContextDataKey
 	EnumReplaceNewTargetIDContextDataKey
 	EnumReplaceOriginTargetIDContextDataKey
+	EnumAppliedPatchIDsContextDataKey
+	EnumDesiredPatchIDsContextDataKey
+	EnumPatchUpdateDeferredContextDataKey
 )
 
 // ResourceContextSpec defines the desired state of ResourceContext

@@ -34,6 +34,9 @@ var defaultResourceContextKeys = map[api.ResourceContextKeyEnum]string{
 	api.EnumScaleInContextDataKey:               "ScaleIn",
 	api.EnumReplaceNewTargetIDContextDataKey:    "ReplaceNewTargetID",
 	api.EnumReplaceOriginTargetIDContextDataKey: "ReplaceOriginTargetID",
+	api.EnumAppliedPatchIDsContextDataKey:       "AppliedPatchIDs",
+	api.EnumDesiredPatchIDsContextDataKey:       "DesiredPatchIDs",
+	api.EnumPatchUpdateDeferredContextDataKey:   "PatchUpdateDeferred",
 }
 
 type ResourceContextAdapterGetter struct{}
